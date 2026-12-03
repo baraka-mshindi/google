@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.6.0](https://github.com/baraka-mshindi/google/compare/google-v1.5.0...google-v1.6.0) (2026-12-03)
+
+
+### Features
+
+* **core:** bound every request to Google with a timeout ([937d4c5](https://github.com/baraka-mshindi/google/commit/937d4c564b8e15d60e761e39dc073156166e7574))
+* **core:** bound every request to Google with a timeout ([c679989](https://github.com/baraka-mshindi/google/commit/c67998927748d5b2c6baae51bd97159fca0c7958))
+
 ## [1.5.0](https://github.com/baraka-mshindi/google/compare/google-v1.4.0...google-v1.5.0) (2026-12-03)
 
 
