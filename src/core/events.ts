@@ -11,6 +11,13 @@ export type GoogleEvent =
       at: Date;
     }
   | {
+      type: "sign_in.completed";
+      tenantId: string;
+      googleSub: string;
+      email: string;
+      at: Date;
+    }
+  | {
       type: "connection.created" | "connection.scopes_added";
       tenantId: string;
       actorId: string;
