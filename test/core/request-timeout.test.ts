@@ -74,9 +74,14 @@ const consent = async () => {
 const calls = (method: string) =>
   fake.calls.filter((c) => c.method === method).length;
 
-/** Lets real I/O (store, crypto) run until `cond` holds; timers stay frozen. */
+/**
+ * Lets real I/O (store, crypto, a first dynamic import) run until `cond` holds;
+ * timers stay frozen. Bounded by wall-clock time, not by a number of turns: a
+ * cold import of an optional peer outlasts thousands of empty loop turns.
+ */
 const until = async (cond: () => boolean): Promise<void> => {
-  for (let i = 0; i < 2000 && !cond(); i++) {
+  const giveUpAt = Date.now() + 10_000;
+  while (!cond() && Date.now() < giveUpAt) {
     await new Promise((resolve) => setImmediate(resolve));
   }
   expect(cond()).toBe(true);
@@ -94,11 +99,9 @@ const afterMs = async <T>(
   );
   await until(started);
   await vi.advanceTimersByTimeAsync(ms);
-  const settled = await Promise.race([
-    outcome,
-    new Promise<"pending">((resolve) => setImmediate(() => resolve("pending"))),
-  ]);
-  if (settled === "pending") return "pending";
+  // Awaited outright: what follows the timeout (events, store writes) may take
+  // real I/O turns, so "settled by the next turn" would be a guess.
+  const settled = await outcome;
   return "error" in settled ? settled.error : settled.value;
 };
 
