@@ -11,6 +11,8 @@ export interface GmailTransport {
     accessToken: string;
     raw: Buffer;
     threadId: string | null;
+    /** Aborted when the core's `requestTimeoutMs` runs out. */
+    signal?: AbortSignal;
   }): Promise<{ messageId: string; threadId: string }>;
 }
 
@@ -18,7 +20,10 @@ type GmailModule = {
   gmail(opts: { version: "v1"; auth: unknown }): {
     users: {
       messages: {
-        send(params: Record<string, unknown>): Promise<{
+        send(
+          params: Record<string, unknown>,
+          options?: { signal?: AbortSignal },
+        ): Promise<{
           data: { id?: string | null; threadId?: string | null };
         }>;
       };
@@ -33,7 +38,7 @@ type GmailModule = {
  */
 export function createGmailApiTransport(): GmailTransport {
   return {
-    async send({ accessToken, raw, threadId }) {
+    async send({ accessToken, raw, threadId, signal }) {
       const mod = await loadPeer<
         Partial<GmailModule> & { default?: GmailModule }
       >("@googleapis/gmail");
@@ -43,17 +48,24 @@ export function createGmailApiTransport(): GmailTransport {
       const auth = peerAuthClient(peer, accessToken);
       const api = gmail({ version: "v1", auth });
       const thread = threadId === null ? {} : { threadId };
+      const options = signal ? [{ signal }] : [];
       const { data } =
         raw.length <= UPLOAD_THRESHOLD_BYTES
-          ? await api.users.messages.send({
-              userId: "me",
-              requestBody: { raw: raw.toString("base64url"), ...thread },
-            })
-          : await api.users.messages.send({
-              userId: "me",
-              requestBody: { ...thread },
-              media: { mimeType: "message/rfc822", body: Readable.from(raw) },
-            });
+          ? await api.users.messages.send(
+              {
+                userId: "me",
+                requestBody: { raw: raw.toString("base64url"), ...thread },
+              },
+              ...options,
+            )
+          : await api.users.messages.send(
+              {
+                userId: "me",
+                requestBody: { ...thread },
+                media: { mimeType: "message/rfc822", body: Readable.from(raw) },
+              },
+              ...options,
+            );
       // Google answered 200: the message was sent, so never report a plain failure (I7).
       if (!data?.id) throw new SendOutcomeUnknownError();
       return {

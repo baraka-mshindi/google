@@ -1,6 +1,8 @@
 import { JWT } from "google-auth-library";
+import { resolveRequestTimeoutMs, withDeadline } from "./deadline.js";
 import {
   GoogleApiError,
+  GoogleLibError,
   InvalidConfigError,
   ServiceAccountRejectedError,
 } from "./errors.js";
@@ -20,12 +22,20 @@ export interface AccessTokenSource {
    * for when Google has just rejected the cached token.
    */
   getAccessToken(opts?: { forceRefresh?: boolean }): Promise<string>;
+  /**
+   * How long one request to Google may take as this identity, in milliseconds.
+   * The service-account Sheets service bounds its API calls with it; when
+   * absent the default (10 000) applies.
+   */
+  readonly requestTimeoutMs?: number;
 }
 
 export type MintRequest = {
   clientEmail: string;
   privateKey: string;
   scopes: string[];
+  /** Aborted when `requestTimeoutMs` runs out. */
+  signal?: AbortSignal;
 };
 export type MintedToken = { accessToken: string; expiresAt: number };
 
@@ -36,6 +46,12 @@ export type ServiceAccountOptions = {
   privateKey: string;
   /** The services the tokens are for; their scopes are requested. */
   services: GoogleService[];
+  /**
+   * How long the token request may take, in milliseconds (default 10 000);
+   * then `getAccessToken` throws `GoogleTimeoutError`. The Sheets service built
+   * on this source bounds its own calls with the same value.
+   */
+  requestTimeoutMs?: number;
   /** Tests only: replaces the request to Google's token endpoint. */
   mint?: (req: MintRequest) => Promise<MintedToken>;
   /** Tests only: the clock, in epoch milliseconds. */
@@ -85,13 +101,14 @@ function mintFailure(clientEmail: string, err: unknown): Error {
   );
 }
 
+/** A fresh client per mint, so each request carries its own abort signal. */
 function googleMinter(): (req: MintRequest) => Promise<MintedToken> {
-  let client: JWT | null = null;
   return async (req) => {
-    client ??= new JWT({
+    const client = new JWT({
       email: req.clientEmail,
       key: req.privateKey,
       scopes: req.scopes,
+      ...(req.signal ? { transporterOptions: { signal: req.signal } } : {}),
     });
     const credentials = await client.authorize();
     if (!credentials.access_token) {
@@ -111,8 +128,8 @@ function googleMinter(): (req: MintRequest) => Promise<MintedToken> {
  *
  * Tokens are cached until a minute before they expire, and concurrent callers
  * share one token request. Failures are `ServiceAccountRejectedError`
- * (permanent) or `GoogleApiError` (may pass on retry); the private key never
- * appears in either.
+ * (permanent), `GoogleApiError` or `GoogleTimeoutError` (may pass on retry); the
+ * private key never appears in any of them.
  */
 export function createServiceAccountTokenSource(
   opts: ServiceAccountOptions,
@@ -141,6 +158,7 @@ export function createServiceAccountTokenSource(
   const scopes = [
     ...new Set(opts.services.flatMap((s) => [...SERVICE_SCOPES[s]])),
   ];
+  const requestTimeoutMs = resolveRequestTimeoutMs(opts.requestTimeoutMs);
   const mint = opts.mint ?? googleMinter();
   const now = opts.now ?? Date.now;
 
@@ -150,12 +168,16 @@ export function createServiceAccountTokenSource(
   const refresh = (): Promise<string> => {
     inFlight ??= (async () => {
       try {
-        cached = await mint({ clientEmail, privateKey, scopes });
+        // Inside the single flight: a timed-out mint frees it for the next caller.
+        cached = await withDeadline(
+          "service_account.token",
+          requestTimeoutMs,
+          (signal) => mint({ clientEmail, privateKey, scopes, signal }),
+        );
         return cached.accessToken;
       } catch (err) {
         cached = null;
-        throw err instanceof ServiceAccountRejectedError ||
-          err instanceof GoogleApiError
+        throw err instanceof GoogleLibError
           ? err
           : mintFailure(clientEmail, err);
       } finally {
@@ -167,6 +189,7 @@ export function createServiceAccountTokenSource(
 
   return {
     clientEmail,
+    requestTimeoutMs,
     getAccessToken({ forceRefresh = false } = {}) {
       if (inFlight) return inFlight;
       if (

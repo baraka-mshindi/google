@@ -6,6 +6,7 @@ import {
   DailyQuotaExceededError,
   GoogleApiError,
   GoogleLibError,
+  GoogleTimeoutError,
   InvalidConfigError,
   InvalidMessageError,
   ConferencingUnavailableError,
@@ -74,6 +75,15 @@ describe("errors", () => {
     const api = new GoogleApiError(503, "backendError");
     expect(api.code).toBe("google_api");
     expect([api.status, api.reason]).toEqual([503, "backendError"]);
+    const slow = new GoogleTimeoutError("oauth.refresh_token", 10_000);
+    expect(slow.code).toBe("google_timeout");
+    expect([slow.operation, slow.timeoutMs]).toEqual([
+      "oauth.refresh_token",
+      10_000,
+    ]);
+    expect(slow.message).toBe(
+      "Google did not answer within 10000 ms (oauth.refresh_token)",
+    );
     const peer = new MissingPeerDependencyError("nodemailer");
     expect(peer.code).toBe("missing_peer_dependency");
     expect(peer.peer).toBe("nodemailer");

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { GoogleCore } from "../core/create-google.js";
 import { internals } from "../core/create-google.js";
+import { boundTransport } from "../core/deadline.js";
 import {
   ConferencingUnavailableError,
   EventCancelledError,
@@ -360,7 +361,13 @@ export function createCalendar(
   google: GoogleCore,
   opts: CalendarOptions = {},
 ): CalendarApi {
-  const transport = opts.transport ?? createCalendarApiTransport();
+  // A timeout is not retried here: GoogleTimeoutError passes through the retry
+  // wrapper, so one call costs at most one requestTimeoutMs.
+  const transport = boundTransport(
+    opts.transport ?? createCalendarApiTransport(),
+    "calendar",
+    google[internals].requestTimeoutMs,
+  );
   const retryOpts = {
     ...(opts.sleep ? { sleep: opts.sleep } : {}),
     ...(opts.random ? { random: opts.random } : {}),

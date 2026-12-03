@@ -41,10 +41,15 @@ export const google = createGoogle({
   callbackUrl: "https://app.example.com/api/google/callback",
   onEvent: (e) => audit.write(e), // optional; failures never break a send
   redactRecipients: false, // true hashes recipient addresses in events
+  requestTimeoutMs: 10_000, // how long one request to Google may take (the default)
 });
 export const gmail = createGmail(google);
 ```
 
+- `requestTimeoutMs` bounds every request to Google: token refresh, the OAuth
+  callbacks, revoke on disconnect, and each Gmail, Calendar and Sheets call. Without a
+  limit, a server with a broken route to Google would wait forever. See
+  `google_timeout` in section 8.
 - `callbackUrl` must be HTTPS (http is accepted only for `localhost`, `127.0.0.1`
   and `[::1]`). Every tenant registers this same URL in its Google client.
 - Create the instance once per process. The access-token cache lives in it.
@@ -217,6 +222,7 @@ Every library error extends `GoogleLibError` with a stable `code`.
 | `rate_limited`                | `RateLimitedError` (`retryAfterMs`)       | "Sending too fast. Retrying later."                                            |
 | `daily_quota_exceeded`        | `DailyQuotaExceededError`                 | "Daily sending limit reached for this mailbox."                                |
 | `send_outcome_unknown`        | `SendOutcomeUnknownError`                 | "Delivery could not be confirmed. Check the mailbox's Sent folder."            |
+| `google_timeout`              | `GoogleTimeoutError` (`operation`)        | "Google is not responding. Try again in a moment."                             |
 | `google_api`                  | `GoogleApiError` (`status`, `reason`)     | "Google returned an error. Try again later."                                   |
 | `missing_peer_dependency`     | `MissingPeerDependencyError`              | Deployment bug; the message names the `npm i` command.                         |
 | `invalid_config`              | `InvalidConfigError`                      | Deployment or input bug (for example a malformed client ID).                   |
@@ -224,6 +230,16 @@ Every library error extends `GoogleLibError` with a stable `code`.
 `SendOutcomeUnknownError` means the request may have reached Gmail (a timeout or reset
 after the request was written, or a 5xx). **Do not auto-retry it**: that can email a
 recipient twice. Send it to manual review.
+
+`GoogleTimeoutError` means Google did not answer within `requestTimeoutMs`. It is a
+network condition, not a problem with the grant: the connection stays `active`, so do
+not show a "reconnect" prompt for it. From `gmail.send` it can only come from the token
+refresh that runs before the send, so nothing was sent and the send can be retried. If
+the send request itself runs out of time you get `SendOutcomeUnknownError` instead (its
+`cause.code` is `google_timeout`): the email may or may not have gone out, and there is
+no way to tell from the error. `connections.disconnect` never throws it: a revoke that
+times out is recorded as `googleRevoke: "failed"` and the connection is still
+disconnected locally.
 
 ## 9. Events
 

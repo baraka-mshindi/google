@@ -239,8 +239,12 @@ const google = createGoogle({
   callbackUrl: "https://app.example.com/api/google/callback", // fixed, HTTPS required outside localhost
   onEvent: (e) => audit.write(e), // optional
   logger, // optional; receives redacted messages only
+  requestTimeoutMs: 10_000, // optional; the default
 });
 ```
+
+`requestTimeoutMs` bounds **every** request to Google made through the instance (§7.1).
+It must be a positive, finite number of milliseconds, otherwise `InvalidConfigError`.
 
 Every tenant registers the **same** `callbackUrl` as an authorized redirect URI in its
 Google client.
@@ -335,7 +339,9 @@ google.connections.disconnect({ tenantId, connectionId, actorId }): Promise<void
 `ConnectionView` contains no ciphertext. `disconnect` calls
 `https://oauth2.googleapis.com/revoke`, then deletes the encrypted token and sets
 `status=revoked, statusReason=disconnected`. If revocation at Google fails, the local
-token is still deleted and the event records `googleRevoke: 'failed'`.
+token is still deleted and the event records `googleRevoke: 'failed'`. A revoke that
+does not answer within `requestTimeoutMs` counts as failed, so `disconnect` always
+returns.
 
 ### 6.6 Sign-in (identity only)
 
@@ -389,6 +395,38 @@ exchanged inside the library and the client secret is never returned.
     7 days. Use _Internal_ (Workspace) or publish the app.
   - Google caps live refresh tokens per account per client. Reconnecting many times
     silently invalidates the oldest ones.
+
+### 7.1 Request timeouts
+
+No call to Google may wait without limit: a host with a dead route (for example a
+broken IPv6 path) would otherwise hang the caller forever.
+
+- One request may take `requestTimeoutMs` (default 10 000 ms). The deadline is applied
+  in the core, around each `OAuthGateway` method and each service transport method, so
+  it also covers a custom gateway or transport. The call is handed an `AbortSignal`
+  that is aborted when the deadline passes; the built-in gateway and transports pass
+  it to the HTTP client so the abandoned request is closed.
+- Bounded calls: code exchange and ID-token verification (connect and sign-in
+  callbacks), access-token refresh, token revoke (disconnect and callback
+  rejections), the service-account token request, `users.messages.send`, and every
+  Calendar and Sheets API call. Not bounded here: `KeyProvider` calls, which go
+  through the host's own KMS client and its timeouts.
+- A timeout throws `GoogleTimeoutError { operation, timeoutMs }` (`google_timeout`).
+  `operation` names the call: `oauth.exchange_code`, `oauth.verify_id_token`,
+  `oauth.refresh_token`, `oauth.revoke_token`, `service_account.token`,
+  `calendar.<method>`, `sheets.<method>`.
+- **A timeout is not a revocation.** It never changes a connection's status, never
+  emits `connection.revoked`, and a timed-out refresh ends its single flight so the
+  next caller asks Google again.
+- A timeout is never retried inside the library, so one library call waits at most
+  `requestTimeoutMs` per Google request it makes.
+- Where the request may already have reached Google and repeating it is unsafe, the
+  existing outcome-unknown error is thrown instead, with the `GoogleTimeoutError` as
+  `cause`: `SendOutcomeUnknownError` for `gmail.send` (I7) and
+  `SheetsWriteOutcomeUnknownError` for `append` / `batch` (I10). The caller cannot
+  know whether the email was sent or the rows were written.
+- The deadline covers one request, not the whole library call: `gmail.send` may spend
+  one deadline on the token refresh and another on the send.
 
 ---
 
@@ -459,6 +497,8 @@ const { messageId, threadId } = await gmail.send({
 | `403 dailyLimitExceeded` / sending-limit errors                                      | `DailyQuotaExceededError`, no retry                                       |
 | `401` after one forced token refresh                                                 | `ConnectionRevokedError` path (§7)                                        |
 | Timeout or reset **after** the request was sent, `5xx`                               | **No retry** → `SendOutcomeUnknownError` (the message may have been sent) |
+| The send did not answer within `requestTimeoutMs` (§7.1)                             | **No retry** → `SendOutcomeUnknownError`, `cause.code = "google_timeout"` |
+| The token refresh before the send did not answer within `requestTimeoutMs`           | `GoogleTimeoutError`; nothing was sent, the caller may retry              |
 | `400` invalid recipient / message                                                    | `InvalidMessageError`                                                     |
 
 ### 8.4 Bulk sends (documented pattern, not library code)
@@ -759,6 +799,7 @@ redacted before attaching.
 | `event_conflict`              | `EventConflictError`                           |
 | `conferencing_unavailable`    | `ConferencingUnavailableError`                 |
 | `service_account_rejected`    | `ServiceAccountRejectedError { clientEmail }`  |
+| `google_timeout`              | `GoogleTimeoutError { operation, timeoutMs }`  |
 | `google_api`                  | `GoogleApiError { status, reason }` (fallback) |
 
 ---
@@ -772,9 +813,10 @@ redacted before attaching.
 - `CaptureTransport` — `gmail.send` builds real MIME and stores
   `{ raw, parsed: { from, to, subject, html, text, attachments } }` in memory; exposes
   `messages`, `clear()`, `find(predicate)`. Use it in host tests and on staging.
+  `stall()` makes `send` never answer, to test `requestTimeoutMs` handling.
 - `runStoreContractTests(makeStore)`.
 - `FakeGoogleOAuth` — local stand-in for the token, revoke, and certificate endpoints
-  for end-to-end flow tests.
+  for end-to-end flow tests. `stall(method)` makes one of them never answer.
 - `FakeCalendar` and `FakeSheets` — in-memory `CalendarTransport` and `SheetsTransport`
   (see the Calendar and Sheets guides); `sheetsHttpError(status, reason, message)`
   builds a Google-shaped HTTP error for `FakeSheets.failNext`.
@@ -786,6 +828,9 @@ redacted before attaching.
 - OAuth: state single-use, expiry, replay, cross-tenant; PKCE verifier mismatch;
   ID token `aud`/`email_verified`/`hd`/intended-email checks; partial scope grant.
 - Token: single-flight refresh; `invalid_grant` → revoked + event; cache expiry.
+- Timeouts (§7.1), with a fake that never answers and fake timers: refresh, code
+  exchange, revoke on disconnect, send, Calendar, Sheets read and append, the
+  service-account token request; the connection stays `active` after each.
 - MIME: header injection attempts (CR/LF in name, subject, address, filename, custom
   header); reserved header rejection; generated text part; size limit.
 - Retries: each row of the table in §8.3.

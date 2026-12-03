@@ -78,7 +78,12 @@ export type GResponse = {
   addProtectedRange?: { protectedRange?: GProtectedRange | null } | null;
 };
 
-type Target = { accessToken: string; spreadsheetId: string };
+type Target = {
+  accessToken: string;
+  spreadsheetId: string;
+  /** Aborted when `requestTimeoutMs` runs out. */
+  signal?: AbortSignal;
+};
 
 export type RenderOption = "FORMATTED_VALUE" | "UNFORMATTED_VALUE" | "FORMULA";
 export type InputOption = "RAW" | "USER_ENTERED";
@@ -129,7 +134,15 @@ export const INFO_FIELDS =
 /** Field mask for resolving tab titles and ids. */
 export const TAB_FIELDS = "sheets.properties(sheetId,title)";
 
-type Call<D> = (params: Record<string, unknown>) => Promise<{ data: D }>;
+type Call<D> = (
+  params: Record<string, unknown>,
+  options?: { signal?: AbortSignal },
+) => Promise<{ data: D }>;
+
+/** The trailing per-request gaxios options argument, present only with a signal. */
+const aborting = (
+  signal: AbortSignal | undefined,
+): [] | [{ signal: AbortSignal }] => (signal ? [{ signal }] : []);
 type SheetsApi = {
   spreadsheets: {
     get: Call<GSpreadsheet>;
@@ -188,22 +201,34 @@ export function createSheetsApiTransport(): SheetsTransport {
   };
 
   return {
-    async getSpreadsheet({ accessToken, spreadsheetId, fields }) {
+    async getSpreadsheet({ accessToken, spreadsheetId, fields, signal }) {
       const api = await client(accessToken);
-      const { data } = await api.spreadsheets.get({
-        spreadsheetId,
-        fields,
-        includeGridData: false,
-      });
+      const { data } = await api.spreadsheets.get(
+        {
+          spreadsheetId,
+          fields,
+          includeGridData: false,
+        },
+        ...aborting(signal),
+      );
       return data;
     },
-    async valuesGet({ accessToken, spreadsheetId, range, valueRenderOption }) {
+    async valuesGet({
+      accessToken,
+      spreadsheetId,
+      range,
+      valueRenderOption,
+      signal,
+    }) {
       const api = await client(accessToken);
-      const { data } = await api.spreadsheets.values.get({
-        spreadsheetId,
-        range,
-        valueRenderOption,
-      });
+      const { data } = await api.spreadsheets.values.get(
+        {
+          spreadsheetId,
+          range,
+          valueRenderOption,
+        },
+        ...aborting(signal),
+      );
       return data;
     },
     async valuesBatchGet({
@@ -211,13 +236,17 @@ export function createSheetsApiTransport(): SheetsTransport {
       spreadsheetId,
       ranges,
       valueRenderOption,
+      signal,
     }) {
       const api = await client(accessToken);
-      const { data } = await api.spreadsheets.values.batchGet({
-        spreadsheetId,
-        ranges,
-        valueRenderOption,
-      });
+      const { data } = await api.spreadsheets.values.batchGet(
+        {
+          spreadsheetId,
+          ranges,
+          valueRenderOption,
+        },
+        ...aborting(signal),
+      );
       return data;
     },
     async valuesUpdate({
@@ -226,14 +255,18 @@ export function createSheetsApiTransport(): SheetsTransport {
       range,
       values,
       valueInputOption,
+      signal,
     }) {
       const api = await client(accessToken);
-      const { data } = await api.spreadsheets.values.update({
-        spreadsheetId,
-        range,
-        valueInputOption,
-        requestBody: { values },
-      });
+      const { data } = await api.spreadsheets.values.update(
+        {
+          spreadsheetId,
+          range,
+          valueInputOption,
+          requestBody: { values },
+        },
+        ...aborting(signal),
+      );
       return data;
     },
     async valuesBatchUpdate({
@@ -241,12 +274,16 @@ export function createSheetsApiTransport(): SheetsTransport {
       spreadsheetId,
       data: rows,
       valueInputOption,
+      signal,
     }) {
       const api = await client(accessToken);
-      const { data } = await api.spreadsheets.values.batchUpdate({
-        spreadsheetId,
-        requestBody: { valueInputOption, data: rows },
-      });
+      const { data } = await api.spreadsheets.values.batchUpdate(
+        {
+          spreadsheetId,
+          requestBody: { valueInputOption, data: rows },
+        },
+        ...aborting(signal),
+      );
       return data;
     },
     async valuesAppend({
@@ -256,30 +293,40 @@ export function createSheetsApiTransport(): SheetsTransport {
       values,
       valueInputOption,
       insertDataOption,
+      signal,
     }) {
       const api = await client(accessToken);
-      const { data } = await api.spreadsheets.values.append({
-        spreadsheetId,
-        range,
-        valueInputOption,
-        insertDataOption,
-        requestBody: { values },
-      });
+      const { data } = await api.spreadsheets.values.append(
+        {
+          spreadsheetId,
+          range,
+          valueInputOption,
+          insertDataOption,
+          requestBody: { values },
+        },
+        ...aborting(signal),
+      );
       return data;
     },
-    async valuesBatchClear({ accessToken, spreadsheetId, ranges }) {
+    async valuesBatchClear({ accessToken, spreadsheetId, ranges, signal }) {
       const api = await client(accessToken);
-      await api.spreadsheets.values.batchClear({
-        spreadsheetId,
-        requestBody: { ranges },
-      });
+      await api.spreadsheets.values.batchClear(
+        {
+          spreadsheetId,
+          requestBody: { ranges },
+        },
+        ...aborting(signal),
+      );
     },
-    async batchUpdate({ accessToken, spreadsheetId, requests }) {
+    async batchUpdate({ accessToken, spreadsheetId, requests, signal }) {
       const api = await client(accessToken);
-      const { data } = await api.spreadsheets.batchUpdate({
-        spreadsheetId,
-        requestBody: { requests, includeSpreadsheetInResponse: false },
-      });
+      const { data } = await api.spreadsheets.batchUpdate(
+        {
+          spreadsheetId,
+          requestBody: { requests, includeSpreadsheetInResponse: false },
+        },
+        ...aborting(signal),
+      );
       return data;
     },
   };

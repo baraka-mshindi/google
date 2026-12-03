@@ -24,6 +24,9 @@ type Consent = {
   used: boolean;
 };
 
+type GatewayMethod =
+  "exchangeCode" | "verifyIdToken" | "refreshAccessToken" | "revokeToken";
+
 const USERINFO_EMAIL = "https://www.googleapis.com/auth/userinfo.email";
 const ACCESS_TTL_MS = 3_600_000;
 const IDENTITY_SCOPES = new Set(["openid", "email", "profile"]);
@@ -43,6 +46,7 @@ export class FakeGoogleOAuth implements OAuthGateway {
   >();
   private readonly refreshTokens = new Map<string, string>(); // token -> clientId
   private readonly failing = new Set<string>();
+  private readonly stalled = new Set<GatewayMethod>();
 
   constructor(opts: { now?: () => Date } = {}) {
     this.now = opts.now ?? (() => new Date());
@@ -87,7 +91,7 @@ export class FakeGoogleOAuth implements OAuthGateway {
     codeVerifier: string;
     redirectUri: string;
   }) {
-    this.calls.push({ method: "exchangeCode" });
+    await this.enter("exchangeCode");
     const c = this.codes.get(p.code);
     if (!c) throw new Error("invalid_grant: unknown code");
     if (c.used) throw new Error("invalid_grant: code already used");
@@ -116,7 +120,7 @@ export class FakeGoogleOAuth implements OAuthGateway {
   }
 
   async verifyIdToken(p: { idToken: string; clientId: string }) {
-    this.calls.push({ method: "verifyIdToken" });
+    await this.enter("verifyIdToken");
     const t = this.idTokens.get(p.idToken);
     if (!t || t.clientId !== p.clientId) throw new Error("invalid id token");
     return {
@@ -134,7 +138,7 @@ export class FakeGoogleOAuth implements OAuthGateway {
     clientSecret: string;
     refreshToken: string;
   }) {
-    this.calls.push({ method: "refreshAccessToken" });
+    await this.enter("refreshAccessToken");
     const owner = this.refreshTokens.get(p.refreshToken);
     if (
       owner === undefined ||
@@ -151,7 +155,7 @@ export class FakeGoogleOAuth implements OAuthGateway {
   }
 
   async revokeToken(token: string): Promise<void> {
-    this.calls.push({ method: "revokeToken" });
+    await this.enter("revokeToken");
     if (this.revokeFails) throw new Error("revoke failed");
     this.revoked.push(token);
   }
@@ -162,5 +166,19 @@ export class FakeGoogleOAuth implements OAuthGateway {
 
   failRevoke(on: boolean): void {
     this.revokeFails = on;
+  }
+
+  /**
+   * Makes `method` never answer (like a host that drops every packet) until
+   * switched off, to exercise `requestTimeoutMs`. Calls are still recorded.
+   */
+  stall(method: GatewayMethod, on = true): void {
+    if (on) this.stalled.add(method);
+    else this.stalled.delete(method);
+  }
+
+  private enter(method: GatewayMethod): Promise<void> {
+    this.calls.push({ method });
+    return this.stalled.has(method) ? new Promise(() => {}) : Promise.resolve();
   }
 }

@@ -35,15 +35,22 @@ function wrap(e: unknown): GoogleApiError {
   return new GoogleApiError(statusOf(g), reasonOf(g), { cause: e });
 }
 
+/** Hands the caller's abort signal to every HTTP request the client makes. */
+const aborting = (
+  signal: AbortSignal | undefined,
+): { transporterOptions?: { signal: AbortSignal } } =>
+  signal ? { transporterOptions: { signal } } : {};
+
 /** A fresh client per call: clients are per tenant, never cached. */
 export function createGoogleAuthGateway(): OAuthGateway {
   return {
     async exchangeCode(p) {
-      const client = new OAuth2Client(
-        p.clientId,
-        p.clientSecret,
-        p.redirectUri,
-      );
+      const client = new OAuth2Client({
+        clientId: p.clientId,
+        clientSecret: p.clientSecret,
+        redirectUri: p.redirectUri,
+        ...aborting(p.signal),
+      });
       let tokens;
       try {
         ({ tokens } = await client.getToken({
@@ -67,7 +74,10 @@ export function createGoogleAuthGateway(): OAuthGateway {
     },
 
     async verifyIdToken(p) {
-      const client = new OAuth2Client(p.clientId);
+      const client = new OAuth2Client({
+        clientId: p.clientId,
+        ...aborting(p.signal),
+      });
       let payload;
       try {
         const ticket = await client.verifyIdToken({
@@ -92,7 +102,11 @@ export function createGoogleAuthGateway(): OAuthGateway {
     },
 
     async refreshAccessToken(p) {
-      const client = new OAuth2Client(p.clientId, p.clientSecret);
+      const client = new OAuth2Client({
+        clientId: p.clientId,
+        clientSecret: p.clientSecret,
+        ...aborting(p.signal),
+      });
       client.setCredentials({ refresh_token: p.refreshToken });
       let token: string | null | undefined;
       try {
@@ -109,9 +123,9 @@ export function createGoogleAuthGateway(): OAuthGateway {
       };
     },
 
-    async revokeToken(token) {
+    async revokeToken(token, opts) {
       try {
-        await new OAuth2Client().revokeToken(token);
+        await new OAuth2Client(aborting(opts?.signal)).revokeToken(token);
       } catch (e) {
         throw wrap(e);
       }

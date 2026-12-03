@@ -38,12 +38,23 @@ const addresses = (a: AddrObj | AddrObj[] | undefined): string[] =>
 export class CaptureTransport implements GmailTransport {
   readonly messages: CapturedMessage[] = [];
   private n = 0;
+  private stalled = false;
+
+  /**
+   * Makes `send` never answer until switched off, to exercise the core's
+   * `requestTimeoutMs`. Nothing is captured for a stalled send.
+   */
+  stall(on = true): void {
+    this.stalled = on;
+  }
 
   async send(p: {
     accessToken: string;
     raw: Buffer;
     threadId: string | null;
+    signal?: AbortSignal;
   }): Promise<{ messageId: string; threadId: string }> {
+    if (this.stalled) return new Promise(() => {});
     const mod = await loadPeer<Partial<MailParser> & { default?: MailParser }>(
       "mailparser",
     );

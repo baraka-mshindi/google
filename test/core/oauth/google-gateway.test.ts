@@ -55,7 +55,11 @@ describe("google gateway", () => {
       codeVerifier: "v",
       redirectUri: "https://x/cb",
     });
-    expect(m.ctor).toHaveBeenCalledWith("cid", "sec", "https://x/cb");
+    expect(m.ctor).toHaveBeenCalledWith({
+      clientId: "cid",
+      clientSecret: "sec",
+      redirectUri: "https://x/cb",
+    });
     expect(m.getToken).toHaveBeenCalledWith({
       code: "c",
       codeVerifier: "v",

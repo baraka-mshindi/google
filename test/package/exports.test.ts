@@ -41,6 +41,7 @@ describe("package exports", () => {
         "GcpKmsKeyProvider",
         "GoogleApiError",
         "GoogleLibError",
+        "GoogleTimeoutError",
         "InvalidConfigError",
         "InvalidEventError",
         "InvalidGrantError",

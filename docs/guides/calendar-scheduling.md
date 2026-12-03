@@ -262,8 +262,14 @@ of what was booked; store the `eventId` yourself.
 | `event_conflict`           | `EventConflictError`           | Same key, different details; or concurrent change |
 | `conferencing_unavailable` | `ConferencingUnavailableError` | Meet could not be created; retry with a new key   |
 
-Plus the usual `missing_scope`, `connection_revoked`, `rate_limited` and `google_api`.
-Match on `err.code`.
+Plus the usual `missing_scope`, `connection_revoked`, `rate_limited`, `google_api` and
+`google_timeout`. Match on `err.code`.
+
+`google_timeout` (`GoogleTimeoutError`) means a Calendar request got no answer within
+the core's `requestTimeoutMs` (default 10 000). It is not retried inside the library and
+the connection stays `active`. A `createEvent` that timed out may still have created the
+event: call it again with the same `idempotencyKey` and you get that event back rather
+than a second one.
 
 ## 7. Testing your integration
 

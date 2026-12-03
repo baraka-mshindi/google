@@ -5,6 +5,7 @@ import type { SignInResult } from "./oauth/sign-in.js";
 import { createGoogleAuthGateway } from "./oauth/google-gateway.js";
 import type { OAuthGateway } from "./oauth/gateway.js";
 import type { KeyProvider } from "./crypto/key-provider.js";
+import { boundGateway, resolveRequestTimeoutMs } from "./deadline.js";
 import { InvalidConfigError } from "./errors.js";
 import { createEmitter } from "./events.js";
 import type { Emit, GoogleEvent } from "./events.js";
@@ -31,6 +32,16 @@ export type CreateGoogleOptions = {
   logger?: Logger;
   redactRecipients?: boolean;
   oauthGateway?: OAuthGateway;
+  /**
+   * How long one request to Google may take, in milliseconds (default 10 000).
+   * Applies to every call: token refresh, code exchange, ID-token verification,
+   * revoke, and the Gmail, Calendar and Sheets API calls made through this
+   * instance. When it runs out the call throws `GoogleTimeoutError`
+   * (`google_timeout`), or the outcome-unknown error for a Gmail send or a
+   * Sheets `append` / `batch`, which may have reached Google. A timeout never
+   * changes a connection's status.
+   */
+  requestTimeoutMs?: number;
   now?: () => Date;
 };
 
@@ -83,6 +94,7 @@ export type Internals = {
   logger?: Logger;
   gateway: OAuthGateway;
   tokens: TokenManager;
+  requestTimeoutMs: number;
 };
 
 export type GoogleCore = {
@@ -130,7 +142,14 @@ export function createGoogle(opts: CreateGoogleOptions): GoogleCore {
     ...(opts.logger ? { logger: opts.logger } : {}),
     redactRecipients: opts.redactRecipients ?? false,
   });
-  const gateway = opts.oauthGateway ?? createGoogleAuthGateway();
+  const requestTimeoutMs = resolveRequestTimeoutMs(opts.requestTimeoutMs);
+  // Bound here, below every caller: the token manager's single-flight wraps
+  // this gateway, so a timed-out refresh ends its flight instead of parking
+  // later callers on it.
+  const gateway = boundGateway(
+    opts.oauthGateway ?? createGoogleAuthGateway(),
+    requestTimeoutMs,
+  );
   const tokens = createTokenManager({
     store: opts.store,
     keyProvider: opts.keyProvider,
@@ -206,6 +225,7 @@ export function createGoogle(opts: CreateGoogleOptions): GoogleCore {
       ...(opts.logger ? { logger: opts.logger } : {}),
       gateway,
       tokens,
+      requestTimeoutMs,
     },
   };
 }

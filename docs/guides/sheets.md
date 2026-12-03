@@ -83,6 +83,10 @@ works unchanged. What differs:
   (`ServiceAccountRejectedError`, with `clientEmail`). Retrying will not help.
 - A token request that fails on the network or with a 5xx throws `GoogleApiError`
   with reason `token_request_failed`; retrying may help.
+- A token request, or any Sheets call, that gets no answer within `requestTimeoutMs`
+  (an option of `createServiceAccountTokenSource`, default 10 000) throws
+  `GoogleTimeoutError`; an `append` or `batch` that times out throws
+  `SheetsWriteOutcomeUnknownError` instead (section 5).
 - A spreadsheet that is not shared with the account throws
   `spreadsheet_access_denied`. Tell the admin to share it with `source.clientEmail`.
 - The private key never appears in an error, a `cause` or a log line.
@@ -428,7 +432,8 @@ All errors extend `GoogleLibError` and carry a stable `code`. Nothing returns
 | `spreadsheet_access_denied`    | `SpreadsheetAccessDeniedError`   | 403 that is not a rate limit or a disabled API; the account cannot open or edit it |
 | `sheet_tab_not_found`          | `SheetTabNotFoundError`          | A tab title or `sheetId` is not in the spreadsheet                                 |
 | `invalid_sheets_input`         | `InvalidSheetsInputError`        | Bad id, range, value or builder argument; `field` names it. Thrown before Google   |
-| `sheets_write_outcome_unknown` | `SheetsWriteOutcomeUnknownError` | `append` or `batch` failed ambiguously; check before retrying                      |
+| `sheets_write_outcome_unknown` | `SheetsWriteOutcomeUnknownError` | `append` or `batch` failed ambiguously or timed out; check before retrying         |
+| `google_timeout`               | `GoogleTimeoutError`             | A read, `update` or `clear` got no answer within `requestTimeoutMs`; safe to retry |
 | `missing_scope`                | `MissingScopeError`              | The connection has no Sheets scope                                                 |
 | `connection_revoked`           | `ConnectionRevokedError`         | Google rejected the token twice; the connection is marked revoked                  |
 | `rate_limited`                 | `RateLimitedError`               | Still rate limited after the retries                                               |
