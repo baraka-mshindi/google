@@ -56,6 +56,7 @@ describe("package exports", () => {
         "OAuthConsentDeniedError",
         "RateLimitedError",
         "SERVICE_SCOPES",
+        "SIGN_IN_SCOPES",
         "SendOutcomeUnknownError",
         "ServiceAccountRejectedError",
         "SheetTabNotFoundError",

@@ -31,6 +31,9 @@ export interface OAuthGateway {
     email: string;
     emailVerified: boolean;
     hd: string | null;
+    /** Present only when the `profile` scope was granted (sign-in). */
+    name?: string | null;
+    picture?: string | null;
   }>;
   /** Throws InvalidGrantError on `invalid_grant`. */
   refreshAccessToken(p: {

@@ -6,6 +6,8 @@ type Account = {
   sub: string;
   email: string;
   hd?: string | null;
+  name?: string | null;
+  picture?: string | null;
   emailVerified?: boolean;
   grantScopes?: string[];
   omitRefreshToken?: boolean;
@@ -17,11 +19,14 @@ type Consent = {
   challenge: string;
   scopes: string[];
   account: Account;
+  /** Google issues a refresh token only when offline access was asked for. */
+  offline: boolean;
   used: boolean;
 };
 
 const USERINFO_EMAIL = "https://www.googleapis.com/auth/userinfo.email";
 const ACCESS_TTL_MS = 3_600_000;
+const IDENTITY_SCOPES = new Set(["openid", "email", "profile"]);
 
 /** In-process stand-in for Google's OAuth endpoints, implementing OAuthGateway. */
 export class FakeGoogleOAuth implements OAuthGateway {
@@ -48,15 +53,17 @@ export class FakeGoogleOAuth implements OAuthGateway {
     if (parsed.origin + parsed.pathname !== AUTH_ENDPOINT)
       throw new Error(`Auth URL must target the endpoint ${AUTH_ENDPOINT}`);
     const q = parsed.searchParams;
+    const requested = (q.get("scope") ?? "").split(" ").filter(Boolean);
+    // A sign-in asks for identity only and wants no refresh token.
+    const signIn = requested.every((s) => IDENTITY_SCOPES.has(s));
     for (const [k, v] of [
       ["response_type", "code"],
       ["code_challenge_method", "S256"],
-      ["access_type", "offline"],
+      ...(signIn ? [] : ([["access_type", "offline"]] as const)),
     ] as const) {
       if (q.get(k) !== v)
         throw new Error(`Auth URL must include ${k}=${v} (got ${q.get(k)})`);
     }
-    const requested = (q.get("scope") ?? "").split(" ").filter(Boolean);
     const scopes =
       account.grantScopes ??
       requested.map((s) => (s === "email" ? USERINFO_EMAIL : s));
@@ -67,6 +74,7 @@ export class FakeGoogleOAuth implements OAuthGateway {
       challenge: q.get("code_challenge") ?? "",
       scopes,
       account,
+      offline: q.get("access_type") === "offline",
       used: false,
     });
     return { code, state: q.get("state") ?? "" };
@@ -94,7 +102,7 @@ export class FakeGoogleOAuth implements OAuthGateway {
     const idToken = `fake-id.${id}`;
     this.idTokens.set(idToken, { clientId: c.clientId, account: c.account });
     let refreshToken: string | null = null;
-    if (!c.account.omitRefreshToken) {
+    if (c.offline && !c.account.omitRefreshToken) {
       refreshToken = `1//fake-refresh-${id}`;
       this.refreshTokens.set(refreshToken, c.clientId);
     }
@@ -116,6 +124,8 @@ export class FakeGoogleOAuth implements OAuthGateway {
       email: t.account.email,
       emailVerified: t.account.emailVerified ?? true,
       hd: t.account.hd ?? null,
+      name: t.account.name ?? null,
+      picture: t.account.picture ?? null,
     };
   }
 

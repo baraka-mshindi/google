@@ -17,6 +17,7 @@ import type { TokenManager } from "../tokens.js";
 import type { ConnectionRecord, ConnectionView, Logger } from "../types.js";
 import type { OAuthGateway } from "./gateway.js";
 import { sha256 } from "./pkce.js";
+import { isSignInState } from "./sign-in.js";
 
 export type CallbackDeps = {
   store: CredentialStore;
@@ -58,7 +59,8 @@ export async function handleCallback(
   }
   const stateHash = hex(sha256(p.state));
   const state = await deps.store.consumeOAuthState(stateHash, deps.now());
-  if (!state) throw new InvalidOAuthStateError();
+  // A sign-in state must never create a connection.
+  if (!state || isSignInState(state)) throw new InvalidOAuthStateError();
   const { tenantId, actorId } = state;
 
   // 2. Consent denied / malformed callback.

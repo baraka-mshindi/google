@@ -132,6 +132,8 @@ describe("FakeGoogleOAuth", () => {
       email: "a@b.io",
       emailVerified: true,
       hd: "b.io",
+      name: null,
+      picture: null,
     });
     await expect(
       f.verifyIdToken({ idToken, clientId: "other" }),

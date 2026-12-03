@@ -228,6 +228,7 @@ recipient twice. Send it to manual review.
 ## 9. Events
 
 `onEvent` receives `GoogleEvent` values: `oauth_client.configured|rotated`,
+`sign_in.completed`,
 `connection.created|scopes_added|revoked|disconnected`, `message.sent|failed`. Events
 carry no bodies, tokens or secrets. If your store implements `insertAuditEvent`
 (the Postgres adapter does) events are also persisted.

@@ -1,5 +1,7 @@
 import { createAuthUrl } from "./oauth/auth-url.js";
 import { handleCallback } from "./oauth/callback.js";
+import { createSignInUrl, handleSignInCallback } from "./oauth/sign-in.js";
+import type { SignInResult } from "./oauth/sign-in.js";
 import { createGoogleAuthGateway } from "./oauth/google-gateway.js";
 import type { OAuthGateway } from "./oauth/gateway.js";
 import type { KeyProvider } from "./crypto/key-provider.js";
@@ -20,6 +22,11 @@ export type CreateGoogleOptions = {
   store: CredentialStore;
   keyProvider: KeyProvider;
   callbackUrl: string;
+  /**
+   * Redirect URI for sign-in (createSignInUrl / handleSignInCallback). Must
+   * differ from `callbackUrl`; each tenant registers both in its Google client.
+   */
+  signInCallbackUrl?: string;
   onEvent?: (e: GoogleEvent) => void | Promise<void>;
   logger?: Logger;
   redactRecipients?: boolean;
@@ -45,6 +52,23 @@ export type OAuthApi = {
     actorId: string;
     created: boolean;
   }>;
+  /**
+   * Starts a Google sign-in for a tenant: identity scopes only, no offline
+   * access. `intendedEmail` is sent as `login_hint` and enforced on callback.
+   */
+  createSignInUrl(p: {
+    tenantId: string;
+    intendedEmail?: string;
+  }): Promise<{ url: string; expiresAt: Date }>;
+  /**
+   * Finishes a sign-in and returns the verified identity with its ID token.
+   * Stores no connection and no token.
+   */
+  handleSignInCallback(p: {
+    code?: string;
+    state?: string;
+    error?: string;
+  }): Promise<SignInResult>;
   purgeExpiredStates(): Promise<number>;
 };
 
@@ -70,25 +94,35 @@ export type GoogleCore = {
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
-function assertCallbackUrl(raw: string): void {
+function assertCallbackUrl(raw: string, name = "callbackUrl"): void {
   let u: URL;
   try {
     u = new URL(raw);
   } catch {
-    throw new InvalidConfigError("callbackUrl must be a valid URL");
+    throw new InvalidConfigError(`${name} must be a valid URL`);
   }
   const ok =
     u.protocol === "https:" ||
     (u.protocol === "http:" && LOCAL_HOSTS.has(u.hostname));
   if (!ok) {
     throw new InvalidConfigError(
-      "callbackUrl must use https (http is allowed only for localhost, 127.0.0.1 and [::1])",
+      `${name} must use https (http is allowed only for localhost, 127.0.0.1 and [::1])`,
     );
   }
 }
 
 export function createGoogle(opts: CreateGoogleOptions): GoogleCore {
   assertCallbackUrl(opts.callbackUrl);
+  const signInCallbackUrl = opts.signInCallbackUrl || undefined;
+  if (signInCallbackUrl) {
+    assertCallbackUrl(signInCallbackUrl, "signInCallbackUrl");
+    // One URL for both would let a code issued for one flow reach the other.
+    if (signInCallbackUrl === opts.callbackUrl) {
+      throw new InvalidConfigError(
+        "signInCallbackUrl must differ from callbackUrl",
+      );
+    }
+  }
   const now = opts.now ?? (() => new Date());
   const emit = createEmitter({
     ...(opts.onEvent ? { onEvent: opts.onEvent } : {}),
@@ -114,9 +148,20 @@ export function createGoogle(opts: CreateGoogleOptions): GoogleCore {
     tokens: () => tokens,
   });
 
+  const signInDeps = {
+    store: opts.store,
+    keyProvider: opts.keyProvider,
+    emit,
+    now,
+    signInCallbackUrl,
+    gateway,
+  };
+
   return {
     clients,
     oauth: {
+      createSignInUrl: (p) => createSignInUrl(signInDeps, p),
+      handleSignInCallback: (p) => handleSignInCallback(signInDeps, p),
       createAuthUrl: (p) =>
         createAuthUrl(
           {

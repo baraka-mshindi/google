@@ -223,6 +223,8 @@ describe("google gateway", () => {
       email: "a@b.io",
       emailVerified: true,
       hd: "b.io",
+      name: null,
+      picture: null,
     });
   });
 
@@ -236,6 +238,8 @@ describe("google gateway", () => {
       email: "a@b.io",
       emailVerified: false,
       hd: null,
+      name: null,
+      picture: null,
     });
   });
 

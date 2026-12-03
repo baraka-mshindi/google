@@ -71,6 +71,7 @@ own error classes and `instanceof` can be false for a genuine library error.
 
 - [Tenant setup](docs/guides/tenant-setup.md): for a tenant admin creating the Google OAuth client.
 - [Host integration](docs/guides/host-integration.md): wiring, routes, error messages, key providers.
+- [Sign in with Google](docs/guides/sign-in.md): let a tenant's users sign in with the tenant's own client; the secret stays in the library.
 - [Calendar scheduling](docs/guides/calendar-scheduling.md): idempotent booking, reschedule, cancel, free/busy.
 - [Google Sheets](docs/guides/sheets.md): read rows as objects, append without duplicates, atomic batch formatting, as a connected account or a service account.
 - [Bulk sending](docs/guides/bulk-sending.md): a queue pattern that never double-sends.

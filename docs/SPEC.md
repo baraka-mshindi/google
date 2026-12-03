@@ -142,7 +142,7 @@ Re-authorizing the same Google account in the same tenant updates the existing r
 | Field                 | Notes                                                                         |
 | --------------------- | ----------------------------------------------------------------------------- |
 | `stateHash`           | SHA-256 of the random state value (PK). The raw value only exists in the URL. |
-| `tenantId`, `actorId` | Who started the flow                                                          |
+| `tenantId`, `actorId` | Who started the flow. A sign-in state (§6.6) has the fixed actor `sign-in`.   |
 | `intendedEmail`       | Optional; enforced on callback                                                |
 | `connectionId`        | Set when adding scopes to an existing connection                              |
 | `scopes`              | Requested scopes                                                              |
@@ -336,6 +336,38 @@ google.connections.disconnect({ tenantId, connectionId, actorId }): Promise<void
 `https://oauth2.googleapis.com/revoke`, then deletes the encrypted token and sets
 `status=revoked, statusReason=disconnected`. If revocation at Google fails, the local
 token is still deleted and the event records `googleRevoke: 'failed'`.
+
+### 6.6 Sign-in (identity only)
+
+```ts
+createGoogle({ ..., signInCallbackUrl }); // must differ from callbackUrl
+
+google.oauth.createSignInUrl({ tenantId, intendedEmail? }): Promise<{ url, expiresAt }>;
+google.oauth.handleSignInCallback({ code?, state?, error? }): Promise<{
+  tenantId: string;
+  idToken: string;
+  identity: { sub; email; hostedDomain; name; picture };
+}>;
+```
+
+Lets the host sign a person in with the tenant's own client while I1 holds: the code is
+exchanged inside the library and the client secret is never returned.
+
+- Scopes are `openid email profile` (`SIGN_IN_SCOPES`). No `access_type=offline`;
+  `prompt=select_account`; PKCE S256; `login_hint` and `hd` as in §6.3.
+- The state reuses `GoogleOAuthState` with actor `sign-in`, no `connectionId` and no
+  service scope. That shape identifies it: `handleCallback` refuses a sign-in state and
+  `handleSignInCallback` refuses a connect state (both `invalid_oauth_state`), and each
+  flow has its own fixed redirect URI (I5).
+- The callback consumes the state first, then checks the ID token (audience, verified
+  email, hosted domain, intended account) as in §6.4 steps 5-7.
+- Nothing is stored: no connection, no refresh token. Nothing is revoked, because
+  revoking the access token would revoke the person's whole grant to the client and
+  with it any connection they hold. The access token is dropped (I6).
+- The raw ID token is returned for hosts that verify it again. It is not a secret of
+  the tenant (I1) but is a credential of the person; it never appears in events or
+  errors.
+- Emits `sign_in.completed`. Authorisation (which accounts may sign in) is the host's.
 
 ---
 
@@ -605,6 +637,7 @@ type GoogleEvent =
       clientIdChanged: boolean;
       at;
     }
+  | { type: "sign_in.completed"; tenantId; googleSub; email; at }
   | {
       type: "connection.created" | "connection.scopes_added";
       tenantId;

@@ -46,8 +46,10 @@ cannot use the **Internal** setting in step 3.
    shown in the application's Google settings page. It looks like
    `https://app.example.com/api/google/callback`. It must match exactly, including
    `https://` and with no trailing slash unless the application shows one.
-4. Choose **Create**.
-5. Google shows a **Client ID** (ending in `.apps.googleusercontent.com`) and a
+4. If the application also offers **Sign in with Google**, add its second URL the same
+   way. It looks like `https://app.example.com/api/google/sign-in/callback`.
+5. Choose **Create**.
+6. Google shows a **Client ID** (ending in `.apps.googleusercontent.com`) and a
    **Client secret**. Keep this window open or download the JSON.
 
 ## 5. Paste the values into the application

@@ -9,6 +9,8 @@ export type {
   OAuthApi,
 } from "./create-google.js";
 export type { ClientsApi } from "./clients.js";
+export { SIGN_IN_SCOPES } from "./oauth/sign-in.js";
+export type { SignInIdentity, SignInResult } from "./oauth/sign-in.js";
 export type { ConnectionsApi } from "./connections.js";
 
 export { StaticKeyProvider } from "./crypto/static-key-provider.js";

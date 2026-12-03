@@ -86,6 +86,8 @@ export function createGoogleAuthGateway(): OAuthGateway {
         email: payload.email,
         emailVerified: payload.email_verified === true,
         hd: payload.hd ?? null,
+        name: payload.name ?? null,
+        picture: payload.picture ?? null,
       };
     },
 

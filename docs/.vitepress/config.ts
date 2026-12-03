@@ -41,6 +41,7 @@ export default defineConfig({
         items: [
           { text: "Tenant setup", link: "/guides/tenant-setup" },
           { text: "Host integration", link: "/guides/host-integration" },
+          { text: "Sign in with Google", link: "/guides/sign-in" },
           { text: "Calendar scheduling", link: "/guides/calendar-scheduling" },
           { text: "Google Sheets", link: "/guides/sheets" },
           { text: "Bulk sending", link: "/guides/bulk-sending" },
