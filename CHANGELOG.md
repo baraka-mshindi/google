@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.5.0](https://github.com/baraka-mshindi/google/compare/google-v1.4.0...google-v1.5.0) (2026-12-03)
+
+
+### Features
+
+* **core:** sign in with Google through the tenant's own client ([2c49450](https://github.com/baraka-mshindi/google/commit/2c49450a06b83509334b30df31502d4373fba098))
+* **core:** sign in with Google through the tenant's own client ([f0079a2](https://github.com/baraka-mshindi/google/commit/f0079a2a882018688c662e37b1a14fdee4c64c48))
+
 ## [1.4.0](https://github.com/baraka-mshindi/google/compare/google-v1.3.2...google-v1.4.0) (2026-11-24)
 
 
