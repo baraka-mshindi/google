@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   DailyQuotaExceededError,
   GoogleApiError,
+  GoogleTimeoutError,
   InvalidMessageError,
   RateLimitedError,
   SendOutcomeUnknownError,
@@ -141,6 +142,22 @@ describe("classifySendError", () => {
       );
     },
   );
+
+  it("a request timeout is outcome-unknown, never retried, with the timeout as cause", async () => {
+    const timeout = new GoogleTimeoutError("gmail.send", 10_000);
+    const c = classifySendError(timeout) as { kind: string; error: Error };
+    expect(c.kind).toBe("fail");
+    expect(c.error).toBeInstanceOf(SendOutcomeUnknownError);
+    expect(c.error.cause).toMatchObject({ code: "google_timeout" });
+    let attempts = 0;
+    await expect(
+      withSendRetry(async () => {
+        attempts++;
+        throw timeout;
+      }),
+    ).rejects.toBeInstanceOf(SendOutcomeUnknownError);
+    expect(attempts).toBe(1);
+  });
 
   it("socket hang up and AbortError are outcome-unknown", () => {
     expect(

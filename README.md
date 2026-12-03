@@ -67,6 +67,36 @@ Every library error extends `GoogleLibError` and carries a stable `code` (for ex
 the ESM build of one entry point and the CommonJS build of another, each build has its
 own error classes and `instanceof` can be false for a genuine library error.
 
+## Request timeouts
+
+Every request the library makes to Google is bounded: token refresh, code exchange,
+ID-token verification, revoke, and the Gmail, Calendar and Sheets API calls. One
+request may take `requestTimeoutMs` (default 10 000):
+
+```ts
+const google = createGoogle({
+  store,
+  keyProvider,
+  callbackUrl,
+  requestTimeoutMs: 15_000,
+});
+```
+
+When it runs out the call throws `GoogleTimeoutError` (`code: "google_timeout"`, with
+`operation` and `timeoutMs`). A timeout says nothing about the grant: the connection
+stays `active` and no `connection.revoked` event is emitted, so do not ask the user to
+reconnect; try again later.
+
+Two cases are reported differently because the request may already have reached
+Google. A `gmail.send` that times out while the message is being sent throws
+`SendOutcomeUnknownError` (`send_outcome_unknown`), and a Sheets `append` or `batch`
+throws `SheetsWriteOutcomeUnknownError`; both carry the timeout as `cause`. **After a
+send timeout you cannot know whether the email went out.** Do not retry it
+automatically. A `google_timeout` from `gmail.send` itself always comes from the token
+refresh before the send, so nothing was sent and a retry is safe.
+
+`createServiceAccountTokenSource` takes the same `requestTimeoutMs`.
+
 ## Guides
 
 - [Tenant setup](docs/guides/tenant-setup.md): for a tenant admin creating the Google OAuth client.

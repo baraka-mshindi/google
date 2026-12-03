@@ -12,6 +12,12 @@ export class InvalidGrantError extends Error {
   }
 }
 
+/**
+ * Every method may be handed a `signal`. The core aborts it when
+ * `requestTimeoutMs` runs out; a gateway should pass it to its HTTP client so
+ * the abandoned request is torn down. Ignoring it is safe: the caller has
+ * already been given a `GoogleTimeoutError`.
+ */
 export interface OAuthGateway {
   exchangeCode(p: {
     clientId: string;
@@ -19,6 +25,7 @@ export interface OAuthGateway {
     code: string;
     codeVerifier: string;
     redirectUri: string;
+    signal?: AbortSignal;
   }): Promise<{
     refreshToken: string | null;
     accessToken: string;
@@ -26,7 +33,11 @@ export interface OAuthGateway {
     scopes: string[];
     idToken: string;
   }>;
-  verifyIdToken(p: { idToken: string; clientId: string }): Promise<{
+  verifyIdToken(p: {
+    idToken: string;
+    clientId: string;
+    signal?: AbortSignal;
+  }): Promise<{
     sub: string;
     email: string;
     emailVerified: boolean;
@@ -40,6 +51,7 @@ export interface OAuthGateway {
     clientId: string;
     clientSecret: string;
     refreshToken: string;
+    signal?: AbortSignal;
   }): Promise<{ accessToken: string; expiresAt: Date }>;
-  revokeToken(token: string): Promise<void>;
+  revokeToken(token: string, opts?: { signal?: AbortSignal }): Promise<void>;
 }

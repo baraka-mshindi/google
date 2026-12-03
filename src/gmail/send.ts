@@ -1,4 +1,5 @@
 import type { GoogleCore } from "../core/create-google.js";
+import { boundTransport } from "../core/deadline.js";
 import { internals } from "../core/create-google.js";
 import {
   ConnectionRevokedError,
@@ -24,7 +25,13 @@ export function createGmail(
   google: GoogleCore,
   opts: GmailOptions = {},
 ): { send(input: SendInput): Promise<SendResult> } {
-  const transport = opts.transport ?? createGmailApiTransport();
+  // A send that outlives requestTimeoutMs may still have reached Gmail:
+  // classifySendError turns the timeout into SendOutcomeUnknownError (I7).
+  const transport = boundTransport(
+    opts.transport ?? createGmailApiTransport(),
+    "gmail",
+    google[internals].requestTimeoutMs,
+  );
   const blocked = opts.blockedAttachmentExtensions ?? [];
 
   return {

@@ -213,6 +213,20 @@ describe("FakeGoogleOAuth", () => {
     expect(f.revoked).toEqual([]);
   });
 
+  it("stall(method) never answers until switched off, and still records the call", async () => {
+    const f = new FakeGoogleOAuth();
+    f.stall("revokeToken");
+    const outcome = await Promise.race([
+      f.revokeToken("x").then(() => "answered"),
+      new Promise((resolve) => setTimeout(() => resolve("pending"), 20)),
+    ]);
+    expect(outcome).toBe("pending");
+    expect(f.calls).toEqual([{ method: "revokeToken" }]);
+    f.stall("revokeToken", false);
+    await f.revokeToken("y");
+    expect(f.revoked).toEqual(["y"]);
+  });
+
   it("records calls", async () => {
     const f = new FakeGoogleOAuth();
     await f.revokeToken("x");

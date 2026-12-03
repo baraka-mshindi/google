@@ -151,7 +151,8 @@ await boss.work<ReminderJob>(
           await setStatus(key, "failed", code);
           return;
         default:
-          // key_provider_unavailable, google_api, or a failure before send() was
+          // key_provider_unavailable, google_api, google_timeout (the token
+          // refresh did not answer in time), or a failure before send() was
           // reached (rendering, address lookup): nothing was sent, so release the
           // key and let the queue retry the job with backoff.
           await setStatus(key, "pending", code ?? "unknown");
@@ -200,7 +201,12 @@ where status = 'sending' and updated_at < now() - interval '15 minutes';
 | `DailyQuotaExceededError`                                                | Release the key, re-queue for tomorrow.                                         |
 | `ConnectionRevokedError`, `MissingScopeError`, `ConnectionNotFoundError` | Mark `failed`. Stop the batch; the admin must reconnect. Do not retry.          |
 | `InvalidMessageError`, `MessageTooLargeError`                            | Mark `failed`: permanent for that recipient. Do not retry.                      |
-| `KeyProviderUnavailableError`, `GoogleApiError`                          | Release the key and let the queue retry with backoff (the send did not happen). |
+| `KeyProviderUnavailableError`, `GoogleApiError`, `GoogleTimeoutError`    | Release the key and let the queue retry with backoff (the send did not happen). |
+
+A send that runs past `requestTimeoutMs` after the message was handed to Gmail is a
+`SendOutcomeUnknownError`, not a `GoogleTimeoutError`: it goes to review like any other
+unknown outcome. Keep your own job timeout longer than two request timeouts (token
+refresh plus send), or a job killed mid-send becomes a stale `sending` row.
 
 A large `Retry-After` is not slept on inside `send`: if Google asks for longer than the
 8 second backoff cap, `RateLimitedError` is thrown immediately with `retryAfterMs`, and

@@ -2,6 +2,7 @@ import {
   DailyQuotaExceededError,
   GoogleApiError,
   GoogleLibError,
+  GoogleTimeoutError,
   InvalidMessageError,
   RateLimitedError,
   SendOutcomeUnknownError,
@@ -40,6 +41,13 @@ const OUTCOME_UNKNOWN_CODES = new Set([
 ]);
 
 export function classifySendError(err: unknown): SendErrorClass {
+  // The send request was already on its way when the deadline hit (I7).
+  if (err instanceof GoogleTimeoutError) {
+    return {
+      kind: "fail",
+      error: new SendOutcomeUnknownError(undefined, { cause: err }),
+    };
+  }
   if (err instanceof GoogleLibError) return { kind: "fail", error: err };
   const e = asErr(err);
   const status = readStatus(e);

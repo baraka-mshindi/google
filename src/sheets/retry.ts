@@ -1,6 +1,7 @@
 import {
   GoogleApiError,
   GoogleLibError,
+  GoogleTimeoutError,
   SheetTabNotFoundError,
   SheetsWriteOutcomeUnknownError,
   SpreadsheetAccessDeniedError,
@@ -98,6 +99,16 @@ function classify(
   idempotent: boolean,
   ids: Ids,
 ): SheetsErrorClass {
+  if (err instanceof GoogleTimeoutError) {
+    // The request was on its way when the deadline hit: a read is safe to
+    // repeat, a non-idempotent write may have been applied (I10).
+    return {
+      kind: "fail",
+      error: idempotent
+        ? new GoogleTimeoutError(err.operation, err.timeoutMs, ids)
+        : new SheetsWriteOutcomeUnknownError(undefined, { ...ids, cause: err }),
+    };
+  }
   if (err instanceof GoogleLibError) return { kind: "fail", error: err };
   if (err instanceof SheetsClientInitError) {
     // Provably never sent: fail without retrying and without "maybe applied".

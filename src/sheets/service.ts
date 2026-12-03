@@ -1,5 +1,7 @@
 import type { sheets_v4 } from "@googleapis/sheets";
 import type { GoogleCore } from "../core/create-google.js";
+import { internals } from "../core/create-google.js";
+import { boundTransport, resolveRequestTimeoutMs } from "../core/deadline.js";
 import {
   GoogleApiError,
   GoogleLibError,
@@ -220,7 +222,7 @@ export function createSheets(
   google: GoogleCore,
   opts: SheetsOptions = {},
 ): SheetsApi {
-  const handle = handleFactory(opts);
+  const handle = handleFactory(opts, google[internals].requestTimeoutMs);
   function open(input: OpenInput): SpreadsheetHandle {
     const tenantId = requireId(input, "tenantId");
     const connectionId = requireId(input, "connectionId");
@@ -256,7 +258,10 @@ export function createServiceAccountSheets(
   source: AccessTokenSource,
   opts: SheetsOptions = {},
 ): ServiceAccountSheetsApi {
-  const handle = handleFactory(opts);
+  const handle = handleFactory(
+    opts,
+    resolveRequestTimeoutMs(source.requestTimeoutMs),
+  );
   const token = async (forceRefresh: boolean): Promise<string> => {
     try {
       return await source.getAccessToken({ forceRefresh });
@@ -289,8 +294,12 @@ export function createServiceAccountSheets(
 }
 
 /** Builds handles for one set of options; the caller supplies how tokens are got. */
-function handleFactory(opts: SheetsOptions) {
-  const transport = opts.transport ?? createSheetsApiTransport();
+function handleFactory(opts: SheetsOptions, requestTimeoutMs: number) {
+  const transport = boundTransport(
+    opts.transport ?? createSheetsApiTransport(),
+    "sheets",
+    requestTimeoutMs,
+  );
   const retryOpts = {
     ...(opts.sleep ? { sleep: opts.sleep } : {}),
     ...(opts.random ? { random: opts.random } : {}),

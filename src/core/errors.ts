@@ -179,6 +179,27 @@ export class GoogleApiError extends GoogleLibError {
   }
 }
 
+/**
+ * Google did not answer within `requestTimeoutMs`. Says nothing about the
+ * connection or its grant: a slow network is not a revoked token. Thrown for
+ * requests that are safe to repeat; a timed-out Gmail send or Sheets write is
+ * reported as outcome-unknown instead, with this error as its `cause`.
+ */
+export class GoogleTimeoutError extends GoogleLibError {
+  /** The call that timed out, for example `oauth.refresh_token`. */
+  readonly operation: string;
+  readonly timeoutMs: number;
+  constructor(operation: string, timeoutMs: number, opts?: GoogleErrorOptions) {
+    super(
+      "google_timeout",
+      `Google did not answer within ${timeoutMs} ms (${operation})`,
+      opts,
+    );
+    this.operation = operation;
+    this.timeoutMs = timeoutMs;
+  }
+}
+
 export class MissingPeerDependencyError extends GoogleLibError {
   readonly peer: string;
   constructor(peer: string, opts?: GoogleErrorOptions) {

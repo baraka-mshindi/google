@@ -37,13 +37,18 @@ export type GEvent = {
 
 export type GoogleSendUpdates = "all" | "externalOnly" | "none";
 
+/** Every call may carry a `signal`, aborted when `requestTimeoutMs` runs out. */
+type Abortable = { signal?: AbortSignal };
+
 export interface CalendarTransport {
-  freeBusy(p: {
-    accessToken: string;
-    timeMin: string;
-    timeMax: string;
-    emails: string[];
-  }): Promise<
+  freeBusy(
+    p: Abortable & {
+      accessToken: string;
+      timeMin: string;
+      timeMax: string;
+      emails: string[];
+    },
+  ): Promise<
     Record<
       string,
       {
@@ -52,34 +57,40 @@ export interface CalendarTransport {
       }
     >
   >;
-  insert(p: {
-    accessToken: string;
-    event: GEvent;
-    sendUpdates: GoogleSendUpdates;
-    conferenceDataVersion: 0 | 1;
-  }): Promise<GEvent>;
-  get(p: { accessToken: string; eventId: string }): Promise<GEvent>;
-  patch(p: {
-    accessToken: string;
-    eventId: string;
-    patch: Partial<GEvent>;
-    sendUpdates: GoogleSendUpdates;
-    conferenceDataVersion: 0 | 1;
-    /** Sent as `If-Match`; Google answers 412 when the event's etag differs. */
-    ifMatch?: string;
-  }): Promise<GEvent>;
-  delete(p: {
-    accessToken: string;
-    eventId: string;
-    sendUpdates: GoogleSendUpdates;
-    /** Sent as `If-Match`; Google answers 412 when the event's etag differs. */
-    ifMatch?: string;
-  }): Promise<void>;
+  insert(
+    p: Abortable & {
+      accessToken: string;
+      event: GEvent;
+      sendUpdates: GoogleSendUpdates;
+      conferenceDataVersion: 0 | 1;
+    },
+  ): Promise<GEvent>;
+  get(p: Abortable & { accessToken: string; eventId: string }): Promise<GEvent>;
+  patch(
+    p: Abortable & {
+      accessToken: string;
+      eventId: string;
+      patch: Partial<GEvent>;
+      sendUpdates: GoogleSendUpdates;
+      conferenceDataVersion: 0 | 1;
+      /** Sent as `If-Match`; Google answers 412 when the event's etag differs. */
+      ifMatch?: string;
+    },
+  ): Promise<GEvent>;
+  delete(
+    p: Abortable & {
+      accessToken: string;
+      eventId: string;
+      sendUpdates: GoogleSendUpdates;
+      /** Sent as `If-Match`; Google answers 412 when the event's etag differs. */
+      ifMatch?: string;
+    },
+  ): Promise<void>;
 }
 
 type Call<D> = (
   params: Record<string, unknown>,
-  options?: { headers?: Record<string, string> },
+  options?: { headers?: Record<string, string>; signal?: AbortSignal },
 ) => Promise<{ data: D }>;
 type CalendarApi = {
   events: {
@@ -106,8 +117,21 @@ type CalendarModule = {
 
 const CALENDAR_ID = "primary";
 
-const ifMatchArgs = (ifMatch: string | undefined) =>
-  ifMatch === undefined ? [] : [{ headers: { "If-Match": ifMatch } }];
+/** The trailing per-request gaxios options argument: abort signal and `If-Match`. */
+const requestOptions = (
+  signal: AbortSignal | undefined,
+  ifMatch?: string,
+): [] | [{ headers?: Record<string, string>; signal?: AbortSignal }] =>
+  signal === undefined && ifMatch === undefined
+    ? []
+    : [
+        {
+          ...(signal ? { signal } : {}),
+          ...(ifMatch === undefined
+            ? {}
+            : { headers: { "If-Match": ifMatch } }),
+        },
+      ];
 
 /**
  * Talks to the Google Calendar API (always the `primary` calendar). Errors are
@@ -127,15 +151,18 @@ export function createCalendarApiTransport(): CalendarTransport {
   };
 
   return {
-    async freeBusy({ accessToken, timeMin, timeMax, emails }) {
+    async freeBusy({ accessToken, timeMin, timeMax, emails, signal }) {
       const api = await client(accessToken);
-      const { data } = await api.freebusy.query({
-        requestBody: {
-          timeMin,
-          timeMax,
-          items: emails.map((id) => ({ id })),
+      const { data } = await api.freebusy.query(
+        {
+          requestBody: {
+            timeMin,
+            timeMax,
+            items: emails.map((id) => ({ id })),
+          },
         },
-      });
+        ...requestOptions(signal),
+      );
       const out: Record<
         string,
         {
@@ -154,22 +181,31 @@ export function createCalendarApiTransport(): CalendarTransport {
       }
       return out;
     },
-    async insert({ accessToken, event, sendUpdates, conferenceDataVersion }) {
+    async insert({
+      accessToken,
+      event,
+      sendUpdates,
+      conferenceDataVersion,
+      signal,
+    }) {
       const api = await client(accessToken);
-      const { data } = await api.events.insert({
-        calendarId: CALENDAR_ID,
-        requestBody: event,
-        sendUpdates,
-        conferenceDataVersion,
-      });
+      const { data } = await api.events.insert(
+        {
+          calendarId: CALENDAR_ID,
+          requestBody: event,
+          sendUpdates,
+          conferenceDataVersion,
+        },
+        ...requestOptions(signal),
+      );
       return data;
     },
-    async get({ accessToken, eventId }) {
+    async get({ accessToken, eventId, signal }) {
       const api = await client(accessToken);
-      const { data } = await api.events.get({
-        calendarId: CALENDAR_ID,
-        eventId,
-      });
+      const { data } = await api.events.get(
+        { calendarId: CALENDAR_ID, eventId },
+        ...requestOptions(signal),
+      );
       return data;
     },
     async patch({
@@ -179,6 +215,7 @@ export function createCalendarApiTransport(): CalendarTransport {
       sendUpdates,
       conferenceDataVersion,
       ifMatch,
+      signal,
     }) {
       const api = await client(accessToken);
       const { data } = await api.events.patch(
@@ -189,15 +226,15 @@ export function createCalendarApiTransport(): CalendarTransport {
           sendUpdates,
           conferenceDataVersion,
         },
-        ...ifMatchArgs(ifMatch),
+        ...requestOptions(signal, ifMatch),
       );
       return data;
     },
-    async delete({ accessToken, eventId, sendUpdates, ifMatch }) {
+    async delete({ accessToken, eventId, sendUpdates, ifMatch, signal }) {
       const api = await client(accessToken);
       await api.events.delete(
         { calendarId: CALENDAR_ID, eventId, sendUpdates },
-        ...ifMatchArgs(ifMatch),
+        ...requestOptions(signal, ifMatch),
       );
     },
   };
